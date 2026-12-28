@@ -1,0 +1,18 @@
+{
+  "name": "Mi Plan de Entrenamiento",
+  "short_name": "Mi Plan",
+  "description": "Tu app personal de entrenamiento guiado, comidas, compras y progreso.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121419",
+  "theme_color": "#121419",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "mi-plan-entrenamiento",
+  "version": "2.0.0",
+  "description": "App guiada de entrenamiento, nutrición, compras y progreso para clientes",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

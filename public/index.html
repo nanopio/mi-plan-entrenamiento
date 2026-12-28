@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mi Plan de Entrenamiento — App Personal</title>
+  <meta name="description" content="Tu compañero diario de entrenamiento guiado, alimentación, lista de compras y seguimiento de progreso." />
+  <meta name="theme-color" content="#121419" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top compact status bar (dynamic per tab) -->
+    <header id="top-bar" class="top-bar" aria-label="Encabezado de la aplicación"></header>
+
+    <!-- Main scrollable view -->
+    <main id="main-content" class="main-content" role="main" aria-live="polite"></main>
+
+    <!-- Floating Rest Timer Pill -->
+    <aside id="rest-timer-bar" class="rest-timer-bar hidden" aria-live="polite" aria-label="Cronómetro de descanso"></aside>
+
+    <!-- Toast notification -->
+    <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+
+    <!-- Floating 5-Tab Bottom Navigation Bar -->
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="nav-item" data-tab="inicio" id="nav-inicio" aria-label="Inicio">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Inicio</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="entreno" id="nav-entreno" aria-label="Entreno">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6.5 6.5v11"></path>
+            <path d="M17.5 6.5v11"></path>
+            <path d="M3 9.5v5"></path>
+            <path d="M21 9.5v5"></path>
+            <path d="M6.5 12h11"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Entreno</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="comidas" id="nav-comidas" aria-label="Comidas y Compras">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 2v7c0 1.66 1.34 3 3 3h1v10"></path>
+            <path d="M7 2v7"></path>
+            <path d="M11 2v7c0 1.66-1.34 3-3 3"></path>
+            <path d="M16 2v20"></path>
+            <path d="M16 2c2.5 0 4 2.5 4 6s-1.5 5-4 5"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Comidas</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="progreso" id="nav-progreso" aria-label="Progreso">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19h16"></path>
+            <rect x="6" y="11" width="3" height="8" rx="1"></rect>
+            <rect x="11" y="7" width="3" height="12" rx="1"></rect>
+            <rect x="16" y="4" width="3" height="15" rx="1"></rect>
+          </svg>
+        </span>
+        <span class="nav-label">Progreso</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="perfil" id="nav-perfil" aria-label="Perfil y Guía">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="4"></circle>
+            <path d="M5 20a7 7 0 0 1 14 0"></path>
+          </svg>
+        </span>
+        <span class="nav-label">Perfil</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Global Modal Overlay (Exercise Guide, Pain Traffic Light, Onboarding, Coach Mode, Confirm) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-hidden="true">
+    <div id="modal-sheet" class="modal-sheet"></div>
+  </div>
+
+  <!-- Hidden file input for JSON import -->
+  <input type="file" id="json-import-input" accept=".json,application/json" class="sr-only" />
+
+  <script src="/photos.js"></script>
+  <script src="/engine.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
