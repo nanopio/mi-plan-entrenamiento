@@ -137,6 +137,7 @@
       profile: {},
       workoutDays: [],
       meals: [],
+      mealsByDay: null,
       workouts: {},
       warmupsDone: {},
       dayStatus: {},
@@ -149,16 +150,46 @@
     };
   }
 
+  const dayIdFromISO = (iso) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return todayDayId();
+    const [y, m, d] = iso.split('-').map(Number);
+    return ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'][new Date(y, m - 1, d).getDay()] || 'lun';
+  };
+
+  function getMealsForDate(iso) {
+    const dId = dayIdFromISO(iso);
+    if (state.mealsByDay && Array.isArray(state.mealsByDay[dId]) && state.mealsByDay[dId].length) {
+      return state.mealsByDay[dId];
+    }
+    return state.meals || [];
+  }
+
   function loadState() {
     const base = createEmptyState();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return base;
       const parsed = JSON.parse(raw);
-      return Object.assign(base, parsed, {
+      const merged = Object.assign(base, parsed, {
         intake: Object.assign(createDefaultIntake(), parsed.intake || {}),
         dayStatus: parsed.dayStatus || {}
       });
+      // Seamless upgrade for existing users: generate 7-day personalized meals if missing
+      if (merged.onboarded && (!merged.mealsByDay || !merged.profile?.nutritionStrategy) && ENGINE?.generateWeeklyMeals) {
+        const t = ENGINE.calculateTargets(merged.intake);
+        const wm = ENGINE.generateWeeklyMeals(merged.intake, t);
+        merged.mealsByDay = wm.mealsByDay;
+        merged.meals = wm.meals;
+        merged.profile = Object.assign({}, merged.profile, {
+          kcal: t.kcal,
+          proteinG: t.proteinG,
+          carbsG: t.carbsG,
+          fatG: t.fatG,
+          nutritionStrategy: wm.nutritionStrategy,
+          mealDayThemes: wm.dayThemes
+        });
+      }
+      return merged;
     } catch (_) {
       return base;
     }
@@ -720,7 +751,8 @@
     const todayW = state.workoutDays.find((d) => d.id === tDay) || state.workoutDays[0];
     const todayStatus = state.dayStatus?.[tIso] || '';
     const nut = ensureNut(tIso);
-    const mDone = state.meals.filter((m) => nut.meals[m.id]).length, mTot = state.meals.length || 1;
+    const todayMeals = getMealsForDate(tIso);
+    const mDone = todayMeals.filter((m) => nut.meals[m.id]).length, mTot = todayMeals.length || 1;
     const mPct = Math.round((mDone / mTot) * 100);
     const wGoal = state.profile.waterGoal || 10, wVal = nut.water || 0;
     const wPct = Math.min(100, Math.round((wVal / wGoal) * 100));
@@ -1108,21 +1140,59 @@
     }
 
     const iso = state.activeDate || todayISO(), nut = ensureNut(iso);
-    const done = state.meals.filter((m) => nut.meals[m.id]).length, tot = state.meals.length || 1;
+    const dayId = dayIdFromISO(iso);
+    const dayMeals = getMealsForDate(iso);
+    const done = dayMeals.filter((m) => nut.meals[m.id]).length, tot = dayMeals.length || 1;
     const pct = Math.round((done / tot) * 100);
     const wGoal = state.profile.waterGoal || 10, wVal = nut.water || 0, wPct = Math.min(100, Math.round((wVal / wGoal) * 100));
+    const weekDates = currentWeekDates();
+    const dayLabels = { lun: 'Lunes', mar: 'Martes', mie: 'Miércoles', jue: 'Jueves', vie: 'Viernes', sab: 'Sábado', dom: 'Domingo' };
+    const dayShort = { lun: 'Lun', mar: 'Mar', mie: 'Mié', jue: 'Jue', vie: 'Vie', sab: 'Sáb', dom: 'Dom' };
+    const strat = state.profile.nutritionStrategy || {
+      badge: '⚡ Plan Personalizado',
+      title: 'Menú adaptado a tu meta diaria',
+      desc: 'Proteína y porciones calculadas según tus objetivos.',
+      restDayTip: 'En día de descanso mantén tu proteína y tu hidratación al día.'
+    };
+    const dayTheme = state.profile.mealDayThemes?.[dayId] || 'Menú del día';
+    const isMarkedRest = state.dayStatus?.[iso] === 'rest';
 
     return seg + `
+      <div class="pill-scroll" role="tablist" aria-label="Días de la semana">
+        ${weekDates.map((wd) => {
+          const isSel = wd.iso === iso || (dayId === wd.dayId && !weekDates.some((x) => x.iso === iso));
+          const nDay = state.nutrition[wd.iso];
+          const dm = getMealsForDate(wd.iso);
+          const allDone = nDay && dm.length && dm.every((m) => nDay.meals?.[m.id]);
+          return `<button type="button" role="tab" class="day-pill ${isSel ? 'active' : ''}" data-action="select-meal-date" data-date="${wd.iso}">
+            <span>${dayShort[wd.dayId]}${wd.isToday ? ' · Hoy' : ''}</span>${allDone ? '<span class="dot-done"></span>' : ''}
+          </button>`;
+        }).join('')}
+      </div>
+
       <section class="card card-compact">
         <div class="date-nav" style="margin-bottom:11px">
           <button type="button" class="icon-btn" data-action="shift-date" data-delta="-1">←</button>
           <input type="date" class="date-pill-input" value="${esc(iso)}" data-input="active-date" />
           <button type="button" class="icon-btn" data-action="shift-date" data-delta="1">→</button>
         </div>
-        <div class="pillar-head" style="margin-bottom:5px"><span class="pillar-name">Cumplimiento · ${esc(friendlyDate(iso))}</span><span class="pillar-val tabular">${done}/${tot} comidas (${pct}%)</span></div>
-        <div class="progress-track" style="margin-bottom:9px"><div class="progress-fill ${pct >= 100 ? 'success' : ''}" style="width:${pct}%"></div></div>
-        <div class="small-note">Meta: <strong>${esc(state.profile.kcalTarget)}</strong> · ${esc(state.profile.proteinTarget)} · ${esc(state.profile.dietRule)}</div>
+        <div class="pillar-head" style="margin-bottom:5px">
+          <span class="pillar-name">${esc(dayLabels[dayId] || 'Hoy')} · ${esc(dayTheme)}</span>
+          <span class="pillar-val tabular">${done}/${tot} comidas (${pct}%)</span>
+        </div>
+        <div class="progress-track" style="margin-bottom:10px"><div class="progress-fill ${pct >= 100 ? 'success' : ''}" style="width:${pct}%"></div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <span class="badge badge-accent">${esc(strat.badge)}</span>
+          ${state.profile.kcal ? `<span class="badge tabular">${state.profile.kcal} kcal</span>` : ''}
+          ${state.profile.proteinG ? `<span class="badge tabular">${state.profile.proteinG}g prot</span>` : ''}
+          ${state.profile.carbsG ? `<span class="badge tabular">${state.profile.carbsG}g carb</span>` : ''}
+          ${state.profile.fatG ? `<span class="badge tabular">${state.profile.fatG}g grasa</span>` : ''}
+        </div>
+        <p class="small-note" style="margin:0">${esc(strat.desc)}</p>
+        <div class="small-note" style="margin-top:5px">Regla: <strong>${esc(state.profile.dietRule)}</strong></div>
+        ${isMarkedRest ? `<div class="safety-banner" style="margin-top:10px;background:rgba(250,204,21,0.1);border-color:rgba(250,204,21,0.3);color:var(--text-primary)"><div><strong>☕ Día de descanso:</strong> ${esc(strat.restDayTip)}</div></div>` : ''}
       </section>
+
       <section class="kpi-grid-2">
         <div class="kpi-tile">
           <div class="kpi-tile-header"><span>💧 Agua</span><span class="badge badge-water tabular">${(wVal * 0.25).toFixed(1)}L</span></div>
@@ -1139,8 +1209,9 @@
           <span class="small-note">Horas dormidas anoche</span>
         </div>
       </section>
-      ${state.meals.map((m) => {
-        const isD = Boolean(nut.meals[m.id]), open = Boolean(state.openMealSwaps[m.id]);
+
+      ${dayMeals.map((m) => {
+        const isD = Boolean(nut.meals[m.id]), open = Boolean(state.openMealSwaps[`${dayId}_${m.id}`]);
         return `<article class="card meal-card ${isD ? 'done' : ''}">
           <div class="meal-top">
             <div class="meal-emoji-tile">${esc(m.emoji || '🍽️')}</div>
@@ -1152,7 +1223,7 @@
             </div>
             <button type="button" class="meal-check-btn ${isD ? 'done' : ''}" data-action="toggle-meal" data-date="${iso}" data-meal="${m.id}">✓</button>
           </div>
-          ${m.swaps ? `<div><button type="button" class="btn btn-ghost btn-sm" data-action="toggle-meal-swap" data-meal="${m.id}">${open ? '▴ Ocultar opciones' : '⇄ ¿No tienes esto? Ver opciones'}</button>${open ? `<div class="swap-drawer" style="margin-top:8px">${esc(m.swaps)}</div>` : ''}</div>` : ''}
+          ${m.swaps ? `<div><button type="button" class="btn btn-ghost btn-sm" data-action="toggle-meal-swap" data-meal="${dayId}_${m.id}">${open ? '▴ Ocultar opciones' : '⇄ ¿No tienes esto? Ver opciones'}</button>${open ? `<div class="swap-drawer" style="margin-top:8px">${esc(m.swaps)}</div>` : ''}</div>` : ''}
         </article>`;
       }).join('')}
       <section class="card card-compact"><label class="field-label">📝 Notas del día</label><textarea class="field-textarea" style="margin-top:6px" placeholder="Cambios, antojos, energía..." data-input="nutrition-notes" data-date="${iso}">${esc(nut.notes)}</textarea></section>`;
@@ -1193,8 +1264,9 @@
     let streak = 0, w7 = 0, wSum = 0, wCnt = 0, adhSum = 0;
     for (let i = 0; i < 7; i++) {
       const d = addDaysISO(tIso, -i), n = state.nutrition[d];
-      const mD = n ? state.meals.filter((m) => n.meals?.[m.id]).length : 0;
-      const mS = state.meals.length ? (mD / state.meals.length) * 100 : 0;
+      const dm = getMealsForDate(d);
+      const mD = n ? dm.filter((m) => n.meals?.[m.id]).length : 0;
+      const mS = dm.length ? (mD / dm.length) * 100 : 0;
       const wS = n ? Math.min(100, ((n.water || 0) / (state.profile.waterGoal || 10)) * 100) : 0;
       const hasW = state.workoutHistory.some((h) => h.date === d);
       if (hasW) w7++; if (n?.water) { wSum += n.water; wCnt++; }
@@ -1543,6 +1615,7 @@
       state.profile = generated.profile;
       state.workoutDays = generated.workoutDays;
       state.meals = generated.meals;
+      state.mealsByDay = generated.mealsByDay;
       state.shopping = generated.shopping;
       state.monthlyBudget = generated.monthlyBudget;
       state.activeDay = generated.workoutDays[0]?.id || 'lun';
@@ -1714,6 +1787,7 @@
           <button type="button" class="btn btn-primary btn-block" data-action="close-modal">¡Clarísimo!</button>`);
         break;
       case 'set-comidas-subtab': state.comidasSubTab = el.dataset.sub; saveState(); renderApp(); window.scrollTo(0, 0); break;
+      case 'select-meal-date': state.activeDate = el.dataset.date || todayISO(); renderApp(); break;
       case 'shift-date': state.activeDate = addDaysISO(state.activeDate, Number(el.dataset.delta)); renderApp(); break;
       case 'water-delta': { const n = ensureNut(el.dataset.date); n.water = Math.max(0, Math.min(30, (n.water || 0) + Number(el.dataset.delta))); saveState(); renderApp(); break; }
       case 'toggle-meal': { const n = ensureNut(el.dataset.date); n.meals[el.dataset.meal] = !n.meals[el.dataset.meal]; saveState(); renderApp(); break; }

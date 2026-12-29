@@ -504,8 +504,8 @@
     };
   }
 
-  /* ---------------- Dynamic Meal Generator (Individual · Exclusions + Free Text) ---------------- */
-  function generateMeals(intake, targets) {
+  /* ---------------- Dynamic 7-Day Goal-Personalized Meal Generator ---------------- */
+  function generateWeeklyMeals(intake, targets) {
     const ex = new Set(intake.exclusions || []);
     const customExText = (intake.exclusionsOther || '').trim();
     const customLower = customExText.toLowerCase();
@@ -517,50 +517,186 @@
     const noRedMeat = ex.has('no_red_meat');
     const isVeg = ex.has('vegetarian');
     const noCoffee = customLower.includes('café') || customLower.includes('cafe');
+    const noPeanut = customLower.includes('maní') || customLower.includes('mani') || customLower.includes('cacahuate');
+    const noAvocado = customLower.includes('aguacate') || customLower.includes('palta');
+    const noOats = customLower.includes('avena');
 
     const mealsCount = Number(intake.mealsPerDay) || 4;
     const schedule = intake.workoutTime || 'morning_fasted';
     const isVzla = intake.market !== 'intl';
     const goals = new Set(intake.goals || [intake.goal || 'recomp']);
 
-    const scale = targets.kcal / 2100;
-    const protGramsMain = Math.round((150 * Math.max(0.75, Math.min(1.35, scale))) / 10) * 10;
-    const eggsCount = scale < 0.85 ? 2 : 3;
+    // Goal-driven nutrition mode
+    const isFatLoss = goals.has('fat_loss') && !goals.has('muscle');
+    const isMuscle = goals.has('muscle') && !goals.has('fat_loss');
+    const isHealthOnly = goals.has('health') && goals.size === 1;
+    const mode = isFatLoss ? 'fat_loss' : isMuscle ? 'muscle' : isHealthOnly ? 'health' : 'recomp';
 
-    const dairyTxt = noDairy ? '1/4 aguacate o 1 cda aceite de oliva' : (isVzla ? '40g queso blanco duro' : '40g queso fresco');
-    const dairySnack = noDairy ? '1 puñado de frutos secos + fruta' : (isVzla ? '50g queso blanco + fruta de temporada' : 'Yogur griego o 50g queso fresco + fruta');
-    const carbBreak = isVzla
-      ? (noGluten ? '1 arepa mediana asada (harina de maíz)' : '1 arepa mediana asada o 2 tostadas integrales')
-      : (noGluten ? '1 taza de avena o 2 tortitas de arroz' : '2 rebanadas de pan integral o 1 taza de avena');
-    const carbLunch = isVzla
-      ? (noGluten ? '1 taza arroz + 1/2 taza caraotas/lentejas (o plátano/yuca)' : '1 taza arroz o pasta + 1/2 taza caraotas/lentejas')
-      : (noGluten ? '1 taza arroz o papa asada + 1/2 taza lentejas' : '1 taza arroz/pasta + 1/2 taza legumbres');
+    const strategyMap = {
+      fat_loss: {
+        badge: '🔥 Déficit & Saciedad',
+        title: 'Menú enfocado en perder grasa sin pasar hambre',
+        desc: 'Proteína alta en cada comida, carbohidratos medidos y doble porción de vegetales saciantes (cenas ligeras).',
+        restDayTip: 'En día de descanso mantén tu proteína igual y prioriza vegetales + agua para sostener el déficit cómodamente.'
+      },
+      muscle: {
+        badge: '💪 Volumen Limpio',
+        title: 'Menú enfocado en ganar masa muscular y fuerza',
+        desc: 'Carbohidratos generosos antes y después de entrenar (incluyendo cena) + proteína completa para construir músculo.',
+        restDayTip: 'En día de descanso NO bajes tus calorías ni tu proteína: tus músculos crecen y se reparan hoy.'
+      },
+      health: {
+        badge: '🌿 Energía & Antiinflamatorio',
+        title: 'Menú de comida real, postura y energía estable',
+        desc: 'Grasas saludables, fibra, vegetales variados y proteínas limpias para rendir mejor sin pesadez.',
+        restDayTip: 'En día de descanso aprovecha para hidratarte bien y mantener tus horarios de comida estables.'
+      },
+      recomp: {
+        badge: '⚡ Recomposición Corporal',
+        title: 'Menú equilibrado para tonificar y bajar grasa',
+        desc: 'Proteína alta sostenida + carbohidratos inteligentes concentrados en desayuno y almuerzo para rendir entrenando.',
+        restDayTip: 'En día de descanso mantén tu proteína intacta y reduce ligeramente los carbohidratos si tienes menos apetito.'
+      }
+    };
+    const nutritionStrategy = strategyMap[mode];
 
-    let breakProt = '';
-    if (isVeg && noEggs) breakProt = '1 taza de caraotas/lentejas o tofu revuelto con tomate y cebolla';
-    else if (noEggs) breakProt = `${Math.round(protGramsMain * 0.75)}g pollo desmechado${noRedMeat ? '' : ' o carne mechada'}`;
-    else breakProt = `${eggsCount} huevos revueltos con tomate y cebolla`;
+    const scale = targets.kcal / 2000;
+    const mainG = Math.round((145 * Math.max(0.75, Math.min(1.4, scale))) / 10) * 10;
+    const dinnerG = Math.round((mainG * (isMuscle ? 0.95 : 0.85)) / 10) * 10;
+    const eggsCount = isMuscle ? (scale > 1.05 ? 4 : 3) : (scale < 0.85 ? 2 : 3);
 
-    let lunchProt = '';
-    if (isVeg) lunchProt = `${protGramsMain}g tofu/soya texturizada o doble porción de lentejas/garbanzos`;
-    else {
-      const opts = ['pollo'];
-      if (!noFish) opts.push('pescado/sardinas');
-      if (!noRedMeat) opts.push('carne magra');
-      lunchProt = `${protGramsMain}g ${opts.join(' o ')} guisado/a`;
-    }
+    // Goal-adjusted portion strings
+    const carbQty = isFatLoss ? '3/4 taza' : isMuscle ? '1.5 tazas' : '1 taza';
+    const arepaQty = isFatLoss ? '1 arepa pequeña asada' : isMuscle ? '1 arepa grande asada' : '1 arepa mediana asada';
+    const plantainQty = isFatLoss ? '1/3 plátano asado' : isMuscle ? '1 plátano asado' : '1/2 plátano asado';
+    const oatQty = isFatLoss ? '40g avena' : isMuscle ? '80g avena' : '60g avena';
+    const breadQty = isFatLoss ? '1 tostada integral' : isMuscle ? '3 tostadas integrales' : '2 tostadas integrales';
+    const vegPortion = isFatLoss ? 'ensalada abundante o doble ración de vegetales' : 'vegetales salteados o ensalada fresca';
+    const handCarbLunch = isFatLoss ? '✊ 1 puño carbos · 🥗 2 puños veg' : isMuscle ? '✊ 2 puños carbos' : '✊ 1.5 puños carbos';
+    const handCarbBreak = isFatLoss ? '✊ 3/4 puño carbos' : isMuscle ? '✊ 1.5 puños carbos' : '✊ 1 puño carbos';
+    const handDinner = isFatLoss ? '✋ 2 palmas prot · 🥗 2 puños veg · 👍 1 pulgar grasa' : isMuscle ? '✋ 2 palmas prot · ✊ 1.5 puños carbos' : '✋ 2 palmas prot · 🥗 1 puño veg · 👍 1 pulgar grasa';
 
-    let dinnerProt = '';
-    if (isVeg) dinnerProt = noEggs ? 'Tofu o granos salteados con vegetales' : `${eggsCount} huevos + vegetales salteados`;
-    else {
-      const opts = ['pollo'];
-      if (!noFish) opts.push('pescado/sardinas');
-      if (!noEggs) opts.push(`${eggsCount} huevos`);
-      dinnerProt = `${Math.round(protGramsMain * 0.85)}g ${opts.join(' o ')}`;
-    }
+    const fatTxt = noDairy
+      ? (noAvocado ? '1 cda aceite de oliva' : '1/4 aguacate o 1 cda aceite de oliva')
+      : (isVzla ? '40g queso blanco duro' : '40g queso fresco');
+    const healthyFat = noAvocado ? '1 cda aceite de oliva o semillas' : '1/4 aguacate';
+    const nutButter = noPeanut ? 'semillas de chía/ajonjolí' : '1 cda mantequilla de maní o frutos secos';
+    const drinkNote = noCoffee ? 'Bebida: agua o infusión sin café.' : 'Bebida: agua, té o café sin azúcar.';
+    const preFruit = isVzla ? '1 cambur o 1/2 plátano asado' : '1 banana o 1 manzana';
 
-    const drinkNote = noCoffee ? 'Bebida: agua o té sin café.' : 'Bebida: agua, té o bebida sin azúcar.';
-    const preFruit = isVzla ? '1 cambur pequeño o 1/2 plátano asado' : '1 banana pequeña o 1 manzana';
+    // Protein helpers respecting ALL exclusions
+    const protBreak = (variant) => {
+      if (isVeg && noEggs) {
+        return ['1 taza de caraotas/lentejas salteadas', '140g tofu revuelto con cúrcuma y tomate', '1 taza de garbanzos especiados con cebolla'][variant % 3];
+      }
+      if (noEggs) {
+        const list = [`${Math.round(mainG * 0.75)}g pollo desmechado con sofrito`, `${Math.round(mainG * 0.75)}g pechuga a la plancha en tiras`];
+        if (!noRedMeat) list.push(`${Math.round(mainG * 0.75)}g carne mechada magra`);
+        if (!noFish) list.push('1 lata de atún al natural con tomate y cilantro');
+        return list[variant % list.length];
+      }
+      const list = [
+        `${eggsCount} huevos revueltos (perico con tomate y cebolla)`,
+        `Tortilla de ${eggsCount} huevos con espinaca/calabacín rallado`,
+        `${eggsCount} huevos sancochados o a la plancha con orégano`,
+        `Omelette de ${eggsCount} huevos con pimentón y cebolla`
+      ];
+      return list[variant % list.length];
+    };
+
+    const protLunch = (variant) => {
+      if (isVeg) {
+        return [
+          `${mainG}g tofu salteado al ajillo con pimentón`,
+          `Doble porción de lentejas guisadas con vegetales`,
+          `${mainG}g soya texturizada guisada tipo boloñesa`,
+          `Bowl de garbanzos salteados con cúrcuma y tomate`,
+          `${mainG}g tofu a la plancha con hierbas`,
+          `Hamburguesa casera de caraotas/lentejas a la plancha`,
+          `Guiso casero de frijoles/granos con vegetales`
+        ][variant % 7];
+      }
+      const pool = [
+        `${mainG}g pollo guisado con sofrito natural`,
+        !noFish ? `${mainG}g pescado a la plancha o sardinas al limón` : `${mainG}g pechuga de pollo al ajillo`,
+        !noRedMeat ? `${mainG}g carne magra guisada o mechada` : `${mainG}g pollo desmechado con vegetales`,
+        `${mainG}g pechuga de pollo a la plancha con orégano`,
+        !noFish ? `${mainG}g atún o pescado salteado con pimentón` : `${mainG}g muslo de pollo sin piel al horno/airfryer`,
+        !noRedMeat ? `${mainG}g carne molida magra salteada con tomate` : `${mainG}g pollo en salsa natural de tomate`,
+        `${mainG}g pollo horneado o a la parrilla con limón`
+      ];
+      return pool[variant % pool.length];
+    };
+
+    const protDinner = (variant) => {
+      if (isVeg) {
+        return noEggs
+          ? [`${dinnerG}g tofu salteado`, '1 taza de lentejas tibias', `${dinnerG}g garbanzos salteados`][variant % 3]
+          : [`${eggsCount} huevos revueltos`, `Tortilla de ${eggsCount} huevos`, `${dinnerG}g tofu a la plancha`][variant % 3];
+      }
+      const pool = [
+        `${dinnerG}g pollo a la plancha en tiras`,
+        !noEggs ? `Tortilla de ${eggsCount} huevos con vegetales` : `${dinnerG}g pollo desmechado`,
+        !noFish ? `${dinnerG}g sardinas o atún al natural con limón` : `${dinnerG}g pechuga al airfryer`,
+        `${dinnerG}g pollo salteado con ajo y orégano`,
+        !noEggs ? `${eggsCount} huevos a la plancha o revueltos` : `${dinnerG}g pollo horneado`,
+        !noFish ? `${dinnerG}g pescado blanco a la plancha` : `${dinnerG}g pollo desmechado con tomate`,
+        `${dinnerG}g pechuga de pollo desmechada tibia`
+      ];
+      return pool[variant % pool.length];
+    };
+
+    const carbBreakArr = isVzla ? [
+      arepaQty,
+      noOats ? arepaQty : `Panquecas caseras (${oatQty}${noEggs ? ' + chía' : ' + 1 huevo'} + canela)`,
+      noGluten ? `2 ruedas de casabe tostado` : `${breadQty}`,
+      plantainQty,
+      arepaQty,
+      noOats ? `${plantainQty} con ${fatTxt}` : `Avena tibia (${oatQty} + fruta picada)`,
+      arepaQty
+    ] : [
+      noGluten ? `1 taza de avena o 2 tortitas de arroz` : breadQty,
+      noOats ? breadQty : `Panquecas de avena (${oatQty} + fruta)`,
+      noGluten ? `Papa o batata asada (${carbQty})` : breadQty,
+      noOats ? `2 tortitas de arroz` : `Bowl de avena cocida (${oatQty})`,
+      noGluten ? `1 arepa de maíz o tortitas de arroz` : breadQty,
+      noOats ? `Tostadas con fruta` : `Panquecas proteicas (${oatQty} + canela)`,
+      noGluten ? `Batata asada + fruta` : `${breadQty} + fruta`
+    ];
+
+    const carbLunchArr = isVzla ? [
+      `${carbQty} arroz blanco + 1/2 taza caraotas`,
+      `${carbQty} yuca sancochada o al airfryer`,
+      `${carbQty} arroz + ${plantainQty}`,
+      `${carbQty} puré de papa o papa al horno`,
+      noGluten ? `${carbQty} arroz + 1/2 taza lentejas` : `${carbQty} pasta corta o arroz + lentejas`,
+      `${plantainQty} + ${carbQty} arroz`,
+      `${carbQty} arroz o papa sancochada + ensalada rallada`
+    ] : [
+      `${carbQty} arroz blanco/integral + 1/2 taza lentejas`,
+      `${carbQty} papa o batata al horno`,
+      `${carbQty} quinoa o arroz salteado`,
+      `${carbQty} puré de papa casero`,
+      noGluten ? `${carbQty} arroz + 1/2 taza garbanzos` : `${carbQty} pasta integral o arroz`,
+      `${carbQty} batata asada con especias`,
+      `${carbQty} arroz + legumbres`
+    ];
+
+    const dinnerCarbExtra = isMuscle
+      ? (isVzla ? ` + ${arepaQty} o ${plantainQty}` : ` + ${carbQty} arroz o papa asada`)
+      : isFatLoss
+        ? ''
+        : (isVzla ? ' (opcional: 1 rueda de casabe o 1/2 arepa si entrenaste fuerte)' : ' (opcional: 1/2 taza arroz/papa si entrenaste fuerte)');
+
+    const snackArr = [
+      noEggs ? `${fatTxt} + ${preFruit}` : `2 huevos sancochados + ${preFruit}`,
+      noDairy ? `1 fruta + ${nutButter}` : (isVzla ? `50g queso blanco + 2 ruedas de casabe` : `Yogur griego natural + fruta + canela`),
+      noOats ? `${fatTxt} + fruta de temporada` : `Avena rápida (${isFatLoss ? '30g' : isMuscle ? '60g' : '40g'}) con canela${isMuscle ? ` + ${nutButter}` : ''}`,
+      noEggs ? `${healthyFat} + 2 ruedas de casabe o tortitas de arroz` : `2 huevos sancochados + 1 fruta pequeña`,
+      noDairy ? `1 fruta + puñado de frutos secos/semillas` : (isVzla ? `50g queso blanco + ${preFruit}` : `50g queso fresco + fruta`),
+      isMuscle ? `Batido casero: ${noOats ? 'cambur/banana' : '40g avena + cambur/banana'} + ${noDairy ? 'agua y ' + nutButter : 'leche/yogur'}` : `Fruta picada + ${fatTxt}`,
+      `Merienda libre controlada: ${preFruit} + ${noDairy ? healthyFat : fatTxt}`
+    ];
 
     const times = {
       morning_fasted: ['6:30 AM', '8:30 AM', '1:30 PM', '5:00 PM', '8:00 PM'],
@@ -570,64 +706,94 @@
       evening: ['8:00 AM', '1:00 PM', '5:00 PM', '6:30 PM', '9:00 PM']
     }[schedule] || ['7:00 AM', '9:00 AM', '1:30 PM', '5:00 PM', '8:00 PM'];
 
-    const perMealProt = Math.round(targets.proteinG / Math.max(3, mealsCount - (mealsCount === 5 ? 1 : 0)));
+    // Distribute kcal & protein accurately across chosen mealsCount
+    const weights = mealsCount === 3
+      ? { break: 0.30, lunch: 0.40, dinner: 0.30 }
+      : mealsCount === 4
+        ? { break: 0.26, lunch: 0.35, snack: 0.14, dinner: 0.25 }
+        : { pre: 0.08, break: 0.24, lunch: 0.33, snack: 0.12, dinner: 0.23 };
 
-    const mPre = {
-      id: 'm1', emoji: '🍌', time: times[0],
-      title: schedule === 'morning_fasted' ? 'Pre-Entreno Ligero' : 'Arranque Hidratado',
-      proteinNote: 'Energía rápida',
-      handPortion: '💧 400ml agua + 🍌 1 fruta',
-      description: `400 ml agua + pizca de sal + ${preFruit}.`,
-      swaps: isVzla
-        ? 'Intercambios: 3 cdas de avena rápida en agua, o 1/2 plátano sancochado.'
-        : 'Intercambios: 3 cdas de avena en agua o 1 tostada con miel ligera.'
+    const kOf = (w) => Math.round((targets.kcal * w) / 10) * 10;
+    const pOf = (w) => Math.round(targets.proteinG * w);
+
+    const dayIds = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'];
+    const dayThemes = {
+      lun: 'Arranque Proteico',
+      mar: isFatLoss ? 'Ligero y Saciante' : 'Energía & Fuerza',
+      mie: 'Equilibrio Mitad de Semana',
+      jue: 'Variedad Práctica',
+      vie: 'Recarga Activa',
+      sab: 'Sabor de Fin de Semana',
+      dom: 'Casero y Reparador'
     };
 
-    const mBreak = {
-      id: 'm2', emoji: '🍳', time: mealsCount === 5 ? times[1] : times[0],
-      title: schedule.startsWith('morning') ? 'Desayuno Post-Entreno' : 'Desayuno Proteico',
-      proteinNote: `~${perMealProt}g prot`,
-      handPortion: '✋ 2 palmas prot · ✊ 1 puño carbos',
-      description: `${breakProt} + ${dairyTxt} + ${carbBreak}.`,
-      swaps: `Opción B: Panquecas de avena (60g avena${noEggs ? ' + chía' : ' + 2 huevos'} + fruta). ${drinkNote}`
-    };
+    const customAvoidNote = customExText ? ` · Evitando: ${customExText}` : '';
+    const mealsByDay = {};
 
-    const mLunch = {
-      id: 'm3', emoji: '🍗', time: times[2],
-      title: 'Almuerzo Completo',
-      proteinNote: `~${Math.round(perMealProt * 1.15)}g prot`,
-      handPortion: '✋ 2 palmas prot · ✊ 1.5 puños carbos',
-      description: `${lunchProt} con vegetales rallados o salteados + ${carbLunch}.`,
-      swaps: isVzla
-        ? 'Vegetales prácticos: sofrito + zanahoria/calabacín rallado o repollo salteado 3 min. Carbo: arroz, yuca, papa o 1/2 plátano.'
-        : 'Vegetales salteados o al horno + arroz, papa, batata o quinoa.'
-    };
+    dayIds.forEach((dId, i) => {
+      const mPre = {
+        id: 'm1', emoji: '🍌', time: times[0],
+        title: schedule === 'morning_fasted' ? 'Pre-Entreno Ligero' : 'Arranque Hidratado',
+        proteinNote: `~${kOf(weights.pre || 0.08)} kcal`,
+        handPortion: '💧 400ml agua + 🍌 1 fruta',
+        description: `400 ml agua + pizca de sal + ${preFruit}${isMuscle ? ' + 2 cdas de avena o miel ligera' : ''}.`,
+        swaps: `Intercambio: 1 fruta pequeña de temporada o 3 cdas de avena en agua.${customAvoidNote}`
+      };
 
-    const mSnack = {
-      id: 'm4', emoji: '🥜', time: times[3],
-      title: schedule === 'afternoon' || schedule === 'evening' ? 'Merienda Pre-Entreno' : 'Merienda Práctica',
-      proteinNote: `~${Math.round(perMealProt * 0.55)}g prot`,
-      handPortion: '✋ 1 palma prot · ✊ 1/2 puño carbos',
-      description: noEggs
-        ? `${dairySnack}${isVzla ? ' + 2 ruedas de casabe o 1 fruta.' : '.'}`
-        : `2 huevos sancochados + ${preFruit}${isVzla ? ' (o 2 ruedas de casabe).' : '.'}`,
-      swaps: `Alternativa: ${dairySnack}, o 1 taza de avena cocida con canela.`
-    };
+      const isPancakeDay = (i === 1 || i === 5) && !noOats;
+      const mBreak = {
+        id: 'm2', emoji: isPancakeDay ? '🥞' : '🍳', time: mealsCount === 5 ? times[1] : times[0],
+        title: schedule.startsWith('morning') ? 'Desayuno Post-Entreno' : 'Desayuno Proteico',
+        proteinNote: `~${kOf(weights.break)} kcal · ${pOf(weights.break)}g prot`,
+        handPortion: `✋ 2 palmas prot · ${handCarbBreak}`,
+        description: isPancakeDay
+          ? `${carbBreakArr[i]} + ${protBreak(i)} + ${fatTxt}.`
+          : `${protBreak(i)} + ${fatTxt} + ${carbBreakArr[i]}.`,
+        swaps: `Opción rápida: ${protBreak(i + 2)} + ${arepaQty}. ${drinkNote}${customAvoidNote}`
+      };
 
-    const mDinner = {
-      id: 'm5', emoji: '🥗', time: times[4],
-      title: 'Cena Reparadora',
-      proteinNote: `~${perMealProt}g prot`,
-      handPortion: '✋ 2 palmas prot · 👍 1 pulgar grasa',
-      description: `${dinnerProt} + ${dairyTxt} + vegetales salteados o al airfryer.`,
-      swaps: goals.has('muscle')
-        ? `Por tu meta muscular, agrega ${isVzla ? '1 arepa pequeña o 1/2 plátano asado' : '1 taza de arroz o papa asada'}.`
-        : `Los días de pierna fuerte agrega ${isVzla ? '1/2 arepa, 1 casabe o 1/2 plátano asado' : '1 porción pequeña de carbohidrato'}.`
-    };
+      const mLunch = {
+        id: 'm3', emoji: ['🍗', '🐟', '🥩', '🍲', '🍛', '🥘', '🍽️'][i], time: times[2],
+        title: 'Almuerzo Completo',
+        proteinNote: `~${kOf(weights.lunch)} kcal · ${pOf(weights.lunch)}g prot`,
+        handPortion: `✋ 2 palmas prot · ${handCarbLunch}`,
+        description: `${protLunch(i)} + ${carbLunchArr[i]} + ${vegPortion}.`,
+        swaps: `Intercambio de carbohidrato: ${carbLunchArr[(i + 2) % 7]}. Cocción al horno, plancha o airfryer.${customAvoidNote}`
+      };
 
-    if (mealsCount === 3) return [mBreak, mLunch, mDinner];
-    if (mealsCount === 4) return [mBreak, mLunch, mSnack, mDinner];
-    return [mPre, mBreak, mLunch, mSnack, mDinner];
+      const mSnack = {
+        id: 'm4', emoji: ['🥜', '🍎', '🥣', '🥚', '🧀', '🥤', '🍌'][i], time: times[3],
+        title: schedule === 'afternoon' || schedule === 'evening' ? 'Merienda Pre-Entreno' : 'Merienda Práctica',
+        proteinNote: `~${kOf(weights.snack || 0.14)} kcal · ${pOf(weights.snack || 0.14)}g prot`,
+        handPortion: isMuscle ? '✋ 1 palma prot · ✊ 1 puño carbos' : '✋ 1 palma prot · ✊ 1/2 puño carbos',
+        description: `${snackArr[i]}.`,
+        swaps: `Alternativa: ${snackArr[(i + 2) % 7]}.${customAvoidNote}`
+      };
+
+      const mDinner = {
+        id: 'm5', emoji: ['🥗', '🍳', '🐟', '🍗', '🥘', '🥗', '🍲'][i], time: times[4],
+        title: isFatLoss ? 'Cena Ligera Saciante' : isMuscle ? 'Cena Anabólica' : 'Cena Reparadora',
+        proteinNote: `~${kOf(weights.dinner)} kcal · ${pOf(weights.dinner)}g prot`,
+        handPortion: handDinner,
+        description: `${protDinner(i)} + ${healthyFat} + ${vegPortion}${dinnerCarbExtra}.`,
+        swaps: isFatLoss
+          ? `Por tu meta de bajar grasa, mantén esta cena ligera en carbohidratos y rica en proteína + vegetales.${customAvoidNote}`
+          : isMuscle
+            ? `Por tu meta muscular, no te saltes el carbohidrato de la cena para recuperar glucógeno.${customAvoidNote}`
+            : `Alternativa rápida: ${protDinner(i + 1)} + ensalada fresca.${customAvoidNote}`
+      };
+
+      if (mealsCount === 3) mealsByDay[dId] = [mBreak, mLunch, mDinner];
+      else if (mealsCount === 4) mealsByDay[dId] = [mBreak, mLunch, mSnack, mDinner];
+      else mealsByDay[dId] = [mPre, mBreak, mLunch, mSnack, mDinner];
+    });
+
+    return {
+      mealsByDay,
+      dayThemes,
+      nutritionStrategy,
+      meals: mealsByDay.lun
+    };
   }
 
   /* ---------------- Dynamic Individual Shopping List (1 Persona) ---------------- */
@@ -867,7 +1033,7 @@
   function generateCompletePlan(intake) {
     const targets = calculateTargets(intake);
     const workoutDays = generateWorkouts(intake);
-    const meals = generateMeals(intake, targets);
+    const weeklyMeals = generateWeeklyMeals(intake, targets);
     const shopping = generateShopping(intake);
     const diagnosis = buildDiagnosis(intake, targets, workoutDays);
     const targetDays = Math.max(1, Math.min(7, Number(intake.daysPerWeek) || 4));
@@ -917,6 +1083,8 @@
       kcalTarget: targets.kcalText,
       proteinTarget: targets.proteinText,
       dietRule: exclusionsLabel,
+      nutritionStrategy: weeklyMeals.nutritionStrategy,
+      mealDayThemes: weeklyMeals.dayThemes,
       waterGoal: targets.waterGoal,
       sleepGoal: '7–8 h',
       shoppingTitle: 'Compras del Mes (Individual)',
@@ -928,7 +1096,8 @@
     return {
       profile,
       workoutDays,
-      meals,
+      meals: weeklyMeals.meals,
+      mealsByDay: weeklyMeals.mealsByDay,
       shopping,
       monthlyBudget: Number(intake.monthlyBudget) || Math.max(40, Math.round(shopping.reduce((a, b) => a + b.price, 0))),
       initialMeasurements: intake.measurements || {}
@@ -953,6 +1122,7 @@
     PHASES,
     GLOSSARY,
     calculateTargets,
+    generateWeeklyMeals,
     generateCompletePlan,
     buildHomeExpressDay
   };
